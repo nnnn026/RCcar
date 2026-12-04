@@ -1,15 +1,21 @@
 const THRESHOLD = 5;   // 경고 기준(cm), 두 센서 동일
 let distances = [null, null];
-let osc, btn, port, reader;
+let  btn, port, reader;
+let osc = [];            // 센서별 오실레이터
+const FREQS = [600, 1400];   // 센서1: 낮은 음, 센서2: 높은 음
 let buffer = "";
 
 function setup() {
   createCanvas(500, 300);
   textAlign(CENTER, CENTER);
-  osc = new p5.Oscillator('square');
-  osc.freq(1000);
-  osc.amp(0);
-  osc.start();
+  for (let i = 0; i < 2; i++) {
+  const o = new p5.Oscillator(i === 0 ? 'square' : 'triangle');
+  o.freq(FREQS[i]);
+  o.amp(0);
+  o.start();
+  osc.push(o);
+}
+
   btn = createButton('아두이노 연결');
   btn.mousePressed(connectSerial);
 }
@@ -75,5 +81,14 @@ function draw() {
   else if (warn2) msg = "경고! 센서 2가 가까워요";
   text(msg, width / 2, height / 2 + 100);
 
-  osc.amp(warn && (frameCount % 30 < 15) ? 0.3 : 0, 0.02);
+  const w = [warn1, warn2];
+const beepOn = frameCount % 30 < 15;
+const slot = floor(frameCount / 15) % 2;
+
+for (let i = 0; i < 2; i++) {
+  let on = w[i] && beepOn;
+  if (warn1 && warn2) on = (slot === i);
+  osc[i].amp(on ? 0.3 : 0, 0.02);
+}
+
 }
