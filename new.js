@@ -9,7 +9,7 @@ let bgImg;               // 배경 이미지
 
 // [추가] 배경 이미지 로드 (이미지 넣기 전에는 함수 전체를 주석 처리)
 function preload() {
-  bgImg = loadImage('background.jpg');   // 실제 파일명으로 변경
+  bgImg = loadImage('bg.jpg');   // 실제 파일명으로 변경
 }
 
 function setup() {
@@ -112,13 +112,14 @@ for (let i = 0; i < 2; i++) {
     if (bgImg) image(bgImg, 0, 0, width, height);
     else background(30);
 
-    fill(255);
+        fill(0);                       // 255 → 0 (검정색)
     textAlign(LEFT, TOP);
     textSize(20);
     const fStr = distances[0] === null ? "측정 불가" : distances[0].toFixed(1) + " cm";
     const rStr = distances[1] === null ? "측정 불가" : distances[1].toFixed(1) + " cm";
-    text("전방 거리: " + fStr, 15, 15);
-    text("후방 거리: " + rStr, 15, 45);
+    text("전방 거리: " + fStr, 15, 65);   // y: 15 → 35 (글자 크기 20만큼 아래로)
+    text("후방 거리: " + rStr, 15, 95);   // y: 45 → 65
+
 
     // 3) 빨간 필름(투명도 45%) + 중앙 경고 문구, 경고음과 같은 박자로 깜박임
     if (warn && beepOn) {
