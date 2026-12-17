@@ -1,3 +1,4 @@
+
 /*
   RC 택시 통합 제어 — Arduino Uno R3 최종 통합본
 
@@ -73,7 +74,7 @@ constexpr uint32_t BLINK_INTERVAL_MS = 500;
 constexpr uint32_t LINK_TIMEOUT_MS = 500;
 constexpr uint32_t FRAME_GAP_TIMEOUT_MS = 100;
 constexpr uint32_t SHIFT_PAUSE_MS = 400;
-constexpr uint32_t FARE_INTERVAL_MS = 60000;  // 1분마다 100원
+constexpr uint32_t FARE_INTERVAL_MS = 10000;  // 10초마다 100원 
 constexpr uint32_t BASE_FARE = 4000;
 constexpr uint32_t FARE_STEP = 100;
 
@@ -280,10 +281,22 @@ void handleButtonEdges(uint16_t pressed, uint32_t now) {
     changeGear(step, now);
   }
 
+  // ===== 4번 버튼: ON TRIP 진입 시 요금 자동 시작 =====
   if (hasButton(pressed, 4)) {
-    taxiStatus = static_cast<TaxiStatus>((static_cast<uint8_t>(taxiStatus) + 1) % 4);
+    taxiStatus = static_cast<TaxiStatus>(
+        (static_cast<uint8_t>(taxiStatus) + 1) % 4);
+
+    if (taxiStatus == TaxiStatus::InService &&
+        fareState == FareState::Hidden) {
+      fareState = FareState::Running;
+      fareWon = BASE_FARE;
+      lastFareTickMs = now;
+      writeFareDisplay(true, fareWon, true);
+    }
+
     writeTaxiDisplay(taxiStatus);
   }
+
   if (hasButton(pressed, 10)) parkingBrakeEnabled = !parkingBrakeEnabled;
   if (hasButton(pressed, 11)) cycleFare(now);
   if (hasButton(pressed, 12)) {
