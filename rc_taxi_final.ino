@@ -6,18 +6,18 @@
   - 요금 표시: 16x2 I2C LCD (하드웨어 I2C, A4/A5, 주소 0x27)
   - 지붕 TAXI 표시: 2.42" OLED 128x64 JMD2.42IIC (소프트웨어 I2C, D11/D10/D8)
     빈차/예약/운행중/휴무 표시
-  - 구동 모터/ESC는 미정이므로 writeMotorOutput()은 출력하지 않습니다.
-    이 코드만으로 RC카는 주행하지 않습니다. 모터를 아두이노에 직접 연결하지 마세요.
+  - 속도: D9 서보 신호로 출력 (A안: 기어·크리프·주차 브레이크 반영)
+    모터를 아두이노에 직접 연결하지 마세요.
 
   [핀 배치]
   D2  : 앞쪽 왼쪽 LED        D4  : 앞쪽 오른쪽 LED
   D5  : 뒤쪽 왼쪽 LED        D6  : 뒤쪽 오른쪽 LED (브레이크등 겸용)
-  D7  : 패시브 부저          D9  : 조향 서보 신호
+  D7  : 패시브 부저          D9  : 속도(모터) 신호
+  D3  : 조향 서보 신호
   D8  : OLED RES             D10 : OLED SDA (소프트웨어 I2C)
   D11 : OLED SCL (소프트웨어 I2C)
   A4/A5: 요금 LCD (하드웨어 I2C)
   D0/D1: USB 시리얼 통신용으로 비워두기
-  구동 모터/ESC 핀: 아직 지정하지 않음
 
   [버튼]
   1: 좌측 깜빡이 / 2: 우측 깜빡이 / 3: 기어 위쪽(D→N→R→P 방향) / 6: 기어 아래쪽
@@ -43,7 +43,11 @@ constexpr uint8_t FRONT_RIGHT_LED_PIN = 4;
 constexpr uint8_t REAR_LEFT_LED_PIN = 5;
 constexpr uint8_t REAR_RIGHT_LED_PIN = 6;
 constexpr uint8_t HORN_PIN = 7;
-constexpr uint8_t STEERING_PIN = 9;
+const int STEER_PIN = 3;       // 좌우 데이터선
+const int SPEED_PIN = 9;       // 속도(모터) 데이터선
+
+const int STOP_US = 1500;      // 정지 (바퀴가 살살 돌면 1480~1520에서 조절)
+const int MAX_US  = 1700;      // 최고속 (반대로 돌면 1300)
 
 constexpr uint8_t OLED_SCL_PIN = 11;
 constexpr uint8_t OLED_SDA_PIN = 10;
@@ -113,7 +117,8 @@ uint16_t receivedButtons = 0;
 uint16_t receivedPov = 0xFFFF;
 uint16_t previousButtons = 0;
 
-Servo steeringServo;
+Servo myservo;                 // 좌우
+Servo myservo2;                // 속도
 LiquidCrystal_I2C lcd(LCD_ADDRESS, 16, 2);
 // 2.42" 128x64 OLED (보통 SSD1309). 안 나오면 U8G2_SSD1306_128X64_NONAME_1_SW_I2C 로 교체
 U8G2_SSD1309_128X64_NONAME2_1_SW_I2C oled(U8G2_R0, OLED_SCL_PIN, OLED_SDA_PIN, OLED_RES_PIN);
@@ -184,10 +189,12 @@ void writeTaxiDisplay(TaxiStatus status) {
 
 // ==================== 하드웨어 확정 후 채울 부분 ====================
 void writeMotorOutput(int16_t command, bool brakeRequested) {
-  // 아직 출력하지 않습니다. ESC가 정해지면 구현하세요.
-  // analogWrite만 추가하거나 command를 바로 Servo 각도로 쓰면 안 됩니다.
-  (void)command;
-  (void)brakeRequested;
+  // command(-200~200)를 서보 신호로 변환. 음수는 후진, 브레이크면 정지.
+  int speedUs = STOP_US;
+  if (!brakeRequested) {
+    speedUs += static_cast<int32_t>(command) * (MAX_US - STOP_US) / MAX_DRIVE_COMMAND;
+  }
+  myservo2.writeMicroseconds(speedUs);
 }
 
 // ==================== 버튼과 요금 ====================
@@ -361,6 +368,7 @@ void checkConnection(uint32_t now) {
   if (!linkHealthy || now - lastPacketMs <= LINK_TIMEOUT_MS) return;
   linkHealthy = false;
   acceleratorReleased = false;
+  receivedSteer = 32768;
   gear = Gear::N;
   receivedButtons = 0;
   motorCommand = 0;
@@ -425,15 +433,8 @@ int16_t calculateMotorCommand(uint32_t now) {
 }
 
 void updateOutputs(uint32_t now) {
-  int angle = STEER_CENTER_ANGLE;
-  if (linkHealthy) {
-    const uint16_t steer = REVERSE_STEERING
-        ? static_cast<uint16_t>(65535UL - receivedSteer) : receivedSteer;
-    angle = STEER_MIN_ANGLE +
-        static_cast<int>((static_cast<int32_t>(steer)
-                         * (STEER_MAX_ANGLE - STEER_MIN_ANGLE)) / 65535L);
-  }
-  steeringServo.write(angle);
+  // 좌우: 핸들 (바퀴가 끝에 걸리지 않게 45~135도)
+  myservo.write(map(receivedSteer, 65535L, 0, 45, 135));
 
   const bool brakePressed = linkHealthy && receivedBrakePedal > BRAKE_THRESHOLD;
   updateHorn(linkHealthy && hasButton(receivedButtons, 5));
@@ -453,8 +454,13 @@ void setup() {
     digitalWrite(outputPins[i], LOW);
     pinMode(outputPins[i], OUTPUT);
   }
-  steeringServo.attach(STEERING_PIN);
-  steeringServo.write(STEER_CENTER_ANGLE);
+  myservo.attach(STEER_PIN);
+  myservo2.attach(SPEED_PIN);
+
+  myservo.write(90);                    // 중앙
+  myservo2.writeMicroseconds(STOP_US);  // 정지
+  delay(2000);                          // ESC라면 정지 신호를 인식할 시간
+
   writeMotorOutput(0, true);
 
   lcd.init();
